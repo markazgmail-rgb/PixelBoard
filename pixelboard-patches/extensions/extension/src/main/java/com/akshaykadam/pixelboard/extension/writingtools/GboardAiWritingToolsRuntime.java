@@ -653,7 +653,8 @@ public final class GboardAiWritingToolsRuntime {
                     || FLAG_SUPER_INSERT_CONTACTS.equals(flagName)
                     || FLAG_SUPER_INSERT_BROWSING_HISTORY_RESULTS.equals(flagName)
                     || FLAG_SUPER_INSERT_NESTA_RESULTS.equals(flagName)
-                    || FLAG_AUTO_CORRECT_WITH_REPLACE_TEXT.equals(flagName))
+                    || FLAG_AUTO_CORRECT_WITH_REPLACE_TEXT.equals(flagName)
+                    || FLAG_ENABLE_DECODER_RESPONSE_WAIT_WITHOUT_LOCK.equals(flagName))
                     && originalResult instanceof Boolean) {
                 return Boolean.FALSE;
             }
