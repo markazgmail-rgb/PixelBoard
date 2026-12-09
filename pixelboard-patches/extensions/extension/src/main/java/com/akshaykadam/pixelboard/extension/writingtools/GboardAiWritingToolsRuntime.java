@@ -1008,6 +1008,7 @@ public final class GboardAiWritingToolsRuntime {
         if (context == null) {
             return;
         }
+        enforceEntityExtractionDisabled(context);
         if (android.os.Build.VERSION.SDK_INT >= 24 && !DPS_PREFERENCES_INITIALIZED.get()) {
             try {
                 Context dpsContext = context.createDeviceProtectedStorageContext();
@@ -1055,6 +1056,17 @@ public final class GboardAiWritingToolsRuntime {
                     UNLOCK_RECEIVER_REGISTERED.set(false);
                 }
             }
+        }
+    }
+
+    private static void enforceEntityExtractionDisabled(final Context context) {
+        try {
+            android.content.SharedPreferences prefs =
+                    android.preference.PreferenceManager.getDefaultSharedPreferences(context);
+            if (prefs.getBoolean(PREF_KEY_ENABLE_ENTITY_EXTRACTION, false)) {
+                prefs.edit().putBoolean(PREF_KEY_ENABLE_ENTITY_EXTRACTION, false).commit();
+            }
+        } catch (Throwable ignored) {
         }
     }
 

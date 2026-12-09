@@ -164,11 +164,18 @@ public final class GboardCandidateEmojiRuntime {
                 reordered.add(emojiCandidates.get(i));
             }
 
-            // Assign each candidate its sequential slot (0, 1, 2...)
-            // so Gboard's LatinFixedCountCandidatesHolderView
-            // places candidate 0 in Slot 0 (left), candidate 1 in Slot 1 (center), and candidate 2 in Slot 2 (right).
+            // Assign slots so the emoji stays in the right slot even when
+            // there are fewer text candidates than slots before it.
             for (int i = 0; i < reordered.size(); i++) {
-                setCandidateSlot(reordered.get(i), i);
+                int slot;
+                if (i < textSlotsBeforeRight) {
+                    slot = i;
+                } else if (i == textSlotsBeforeRight) {
+                    slot = rightSlot;
+                } else {
+                    slot = rightSlot + (i - textSlotsBeforeRight);
+                }
+                setCandidateSlot(reordered.get(i), slot);
             }
 
             // Reconstruct in-place if mutable as a failsafe

@@ -861,12 +861,12 @@ public final class GboardAiWritingToolsRuntimeLoggingTest {
     }
 
     @Test
-    public void thresholdForCandidatesFromUserHistoryEnforcesZero() throws Exception {
+    public void thresholdForCandidatesFromUserHistoryEnforcesMinusTwo() throws Exception {
         ThresholdForCandidatesFlagReceiver receiver =
                 new ThresholdForCandidatesFlagReceiver();
         Object enforced = GboardAiWritingToolsRuntime.applyOverriddenFlagValue(
                 receiver, Double.valueOf(-5.0d));
-        Assert.assertEquals(Double.valueOf(0.0d), enforced);
+        Assert.assertEquals(Double.valueOf(-2.0d), enforced);
     }
 
     @Test

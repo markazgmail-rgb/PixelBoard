@@ -36,8 +36,10 @@ public final class GboardClipboardClearRuntimeTest {
         assertFalse(keyboard.lastKeepEditMode);
         assertEquals(2, keyboard.lastDeleted.size());
         assertTrue(keyboard.lastDeleted.keyAt(0) < 0);
-        assertEquals(unpinned1, keyboard.lastDeleted.valueAt(0));
-        assertEquals(unpinned2, keyboard.lastDeleted.valueAt(1));
+        // toDelete keys are -1, -2 in insertion order and SparseArray sorts
+        // ascending, so valueAt(0) is the last deleted item.
+        assertEquals(unpinned2, keyboard.lastDeleted.valueAt(0));
+        assertEquals(unpinned1, keyboard.lastDeleted.valueAt(1));
         assertEquals(Arrays.asList(sentinel, pinned), adapter.n);
     }
 
@@ -54,8 +56,8 @@ public final class GboardClipboardClearRuntimeTest {
 
         assertEquals(1, adapter.notifyCount);
         assertEquals(2, keyboard.lastDeleted.size());
-        assertEquals(pinned, keyboard.lastDeleted.valueAt(0));
-        assertEquals(unpinned, keyboard.lastDeleted.valueAt(1));
+        assertEquals(unpinned, keyboard.lastDeleted.valueAt(0));
+        assertEquals(pinned, keyboard.lastDeleted.valueAt(1));
         assertEquals(1, adapter.n.size());
         assertEquals(sentinel, adapter.n.get(0));
     }

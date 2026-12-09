@@ -87,7 +87,11 @@ public final class GboardAiWritingToolsHandlerTagRuntime {
     }
 
     private static boolean isUserUnlocked(Context context) {
-        UserManager userManager = context.getSystemService(UserManager.class);
+        if (android.os.Build.VERSION.SDK_INT < 24) {
+            return true;
+        }
+        UserManager userManager =
+                (UserManager) context.getSystemService(Context.USER_SERVICE);
         return userManager == null || userManager.isUserUnlocked();
     }
 }
