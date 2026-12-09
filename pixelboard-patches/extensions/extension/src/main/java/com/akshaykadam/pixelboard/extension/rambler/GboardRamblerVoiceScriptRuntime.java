@@ -28,7 +28,8 @@ import java.util.Set;
 /**
  * Ensures Indic transliteration keyboard layouts (e.g. Marathi Transliteration mr-Latn-IN)
  * produce native script (Devanagari, etc.) during voice dictation instead of Romanized text
- * (Issue #192).
+ * (Issue #192). It also makes the active keyboard language the output language: speech in
+ * another language is translated into the keyboard language via Gemini (no language picker).
  */
 public final class GboardRamblerVoiceScriptRuntime {
 
@@ -39,6 +40,10 @@ public final class GboardRamblerVoiceScriptRuntime {
             "bn", "gu", "hi", "kn", "kok", "ks", "mai", "ml", "mni", "mr",
             "ne", "or", "pa", "sa", "sat", "sd", "si", "ta", "te", "ur"));
     private static final Map<String, String> INDIC_SCRIPT_DESCRIPTIONS = createScriptDescriptionMap();
+    /** Language code -> ISO 15924 script subtag used to qualify the S3 primary tag. */
+    private static final Map<String, String> TARGET_SCRIPTS = createTargetScriptMap();
+    /** One native-script example sentence per language, sent to Gemini with the instruction. */
+    private static final Map<String, String> INDIC_SCRIPT_EXAMPLES = createScriptExampleMap();
 
     private GboardRamblerVoiceScriptRuntime() {
     }
@@ -95,6 +100,50 @@ public final class GboardRamblerVoiceScriptRuntime {
         map.put("ta", "Tamil in native Tamil script");
         map.put("te", "Telugu in native Telugu script");
         map.put("ur", "Urdu in native Perso-Arabic script");
+        // Arabic is not Indic, but it shares the same script-qualification path.
+        map.put("ar", "Arabic in native Arabic script");
+        return Collections.unmodifiableMap(map);
+    }
+
+    /** Language code -> ISO 15924 script subtag for S3 qualification (Bengali was missing). */
+    private static Map<String, String> createTargetScriptMap() {
+        Map<String, String> map = new HashMap<String, String>();
+        map.put("bn", "Beng");
+        map.put("hi", "Deva");
+        map.put("mr", "Deva");
+        map.put("ne", "Deva");
+        map.put("sa", "Deva");
+        map.put("gu", "Gujr");
+        map.put("pa", "Guru");
+        map.put("ta", "Taml");
+        map.put("te", "Telu");
+        map.put("ml", "Mlym");
+        map.put("kn", "Knda");
+        map.put("or", "Orya");
+        map.put("ur", "Arab");
+        map.put("ks", "Arab");
+        map.put("sd", "Arab");
+        map.put("ar", "Arab");
+        return Collections.unmodifiableMap(map);
+    }
+
+    /** One native-script example sentence per language, sent to Gemini with the instruction. */
+    private static Map<String, String> createScriptExampleMap() {
+        Map<String, String> map = new HashMap<String, String>();
+        map.put("mr", " Example: आता मी मराठीत बोलतोय.");
+        map.put("hi", " Example: आप कैसे हैं?");
+        map.put("bn", " Example: আমি বাংলায় কথা বলছি।");
+        map.put("gu", " Example: હું ગુજરાતીમાં બોલું છું.");
+        map.put("pa", " Example: ਮੈਂ ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ ਰਿਹਾ ਹਾਂ।");
+        map.put("ta", " Example: நான் தமிழில் பேசுகிறேன்.");
+        map.put("te", " Example: నేను తెలుగులో మాట్లాడుతున్నాను.");
+        map.put("ml", " Example: ഞാൻ മലയാളത്തിൽ സംസാരിക്കുന്നു.");
+        map.put("kn", " Example: ನಾನು ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ.");
+        map.put("or", " Example: ମୁଁ ଓଡ଼ିଆରେ କଥା ହେଉଛି।");
+        map.put("ur", " Example: میں اردو میں بول رہا ہوں۔");
+        map.put("ne", " Example: म नेपालीमा बोल्दैछु।");
+        map.put("sa", " Example: अहं संस्कृतेन वदामि।");
+        map.put("ar", " Example: أنا أتكلم بالعربية.");
         return Collections.unmodifiableMap(map);
     }
 
@@ -120,26 +169,75 @@ public final class GboardRamblerVoiceScriptRuntime {
         return converted != null ? converted : languageTag;
     }
 
-    /** Qualifies the language sent to Rambler's recognizer after Gboard selects the voice route. */
+    /**
+     * Qualifies the language sent to Rambler's recognizer after Gboard selects the voice route.
+     * Every supported language gets its native script subtag (Bengali was previously left
+     * unqualified, which let Gemini drift to English). The region is preserved when the
+     * incoming tag carries a real ISO region (e.g. bn-BD -> bn-Beng-BD); otherwise IN is used.
+     */
     public static Object qualifyS3PrimaryLanguageTag(Object languageTag, boolean rambler) {
         if (!rambler || languageTag == null) {
             return languageTag;
         }
         String rawTag = readTagString(languageTag);
         String language = baseLanguageCode(rawTag);
-        if (!"mr".equals(language) && !"hi".equals(language)) {
+        String script = TARGET_SCRIPTS.get(language);
+        if (script == null) {
             return languageTag;
         }
         Context context = GboardRambler1803OfficialSelectionRuntime.applicationContext();
         if (!GboardRamblerSettings.isIndicNativeScriptEnabled(context)) {
             return languageTag;
         }
-        String scriptTag = language + "-Deva-IN";
+        if (hasScriptSubtag(rawTag)) {
+            return languageTag;
+        }
+        String region = regionFromTag(rawTag);
+        String scriptTag = language + "-" + script + "-" + region;
         if (scriptTag.equalsIgnoreCase(rawTag)) {
             return languageTag;
         }
         Object qualified = createLanguageTag(languageTag.getClass(), scriptTag);
         return qualified != null ? qualified : languageTag;
+    }
+
+    /** True when the tag already carries a script subtag (e.g. bn-Beng-IN), so it needs no qualification. */
+    private static boolean hasScriptSubtag(String tag) {
+        if (tag == null || tag.isEmpty()) {
+            return false;
+        }
+        String[] parts = tag.trim().replace('_', '-').split("-");
+        for (int i = 1; i < parts.length; i++) {
+            String part = parts[i];
+            if (part.length() != 4) {
+                continue;
+            }
+            for (String script : TARGET_SCRIPTS.values()) {
+                if (script.equalsIgnoreCase(part)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Region subtag carried by the incoming tag (e.g. BD from bn-BD), or "IN" when none is
+     * present. Only real ISO regions count — Gboard variant subtags such as XT/XA are ignored.
+     */
+    private static String regionFromTag(String tag) {
+        if (tag == null || tag.isEmpty()) {
+            return "IN";
+        }
+        Set<String> isoRegions = new HashSet<String>(Arrays.asList(Locale.getISOCountries()));
+        String[] parts = tag.trim().replace('_', '-').split("-");
+        for (int i = 1; i < parts.length; i++) {
+            String part = parts[i];
+            if (part.length() == 2 && isoRegions.contains(part.toUpperCase(Locale.ROOT))) {
+                return part.toUpperCase(Locale.ROOT);
+            }
+        }
+        return "IN";
     }
 
     /**
@@ -212,8 +310,12 @@ public final class GboardRamblerVoiceScriptRuntime {
 
     /**
      * Enriches session user_preferences inside VoiceImeUtils.getSessionParams using the resolved
-     * primary LanguageTag so the Indic Devanagari/native script instruction is always sent on the
-     * very first Rambler session without relying on custom-instruction UI.
+     * primary LanguageTag so the native-script instruction is always sent on the very first
+     * Rambler session without relying on custom-instruction UI. A second instruction makes the
+     * active keyboard language the output language: speech is auto-detected, transcribed
+     * directly when it matches the keyboard language, and otherwise translated into the
+     * keyboard language via Gemini. There is no language picker — the keyboard language is
+     * always the target.
      */
     public static List<String> buildIndicUserPreferences(
             Context context,
@@ -225,25 +327,69 @@ public final class GboardRamblerVoiceScriptRuntime {
         String rawTag = readTagString(primaryLanguageTag);
         String mapped = mapIndicTransliterationTag(rawTag);
         String effectiveTag = mapped != null ? mapped : rawTag;
-        String instruction = buildIndicScriptInstructionForTag(effectiveTag);
-        if (instruction == null) {
+        String scriptInstruction = buildIndicScriptInstructionForTag(effectiveTag);
+        String translateInstruction = buildTranslateInstructionForTag(effectiveTag);
+        if (scriptInstruction == null && translateInstruction == null) {
             return null;
         }
         List<String> updated = new ArrayList<String>(
-                (existingPreferences != null ? existingPreferences.size() : 0) + 1);
+                (existingPreferences != null ? existingPreferences.size() : 0) + 2);
+        boolean added = false;
         if (existingPreferences != null) {
             for (Object item : existingPreferences) {
                 if (item instanceof String) {
-                    String s = (String) item;
-                    if (instruction.equals(s)) {
-                        return null;
-                    }
-                    updated.add(s);
+                    updated.add((String) item);
                 }
             }
         }
-        updated.add(instruction);
-        return updated;
+        if (scriptInstruction != null && !updated.contains(scriptInstruction)) {
+            updated.add(scriptInstruction);
+            added = true;
+        }
+        if (translateInstruction != null && !updated.contains(translateInstruction)) {
+            updated.add(translateInstruction);
+            added = true;
+        }
+        return added ? updated : null;
+    }
+
+    /**
+     * Builds the "output always in the keyboard language" instruction for any primary
+     * language (not just Indic). The spoken language is auto-detected by Gemini: speech in
+     * the keyboard language is transcribed directly; speech in any other language is
+     * translated into the keyboard language. This is what makes Bengali speech produce
+     * Bengali text with a Bengali keyboard, and translated English text with an English
+     * keyboard — without any language picker.
+     */
+    static String buildTranslateInstructionForTag(String tag) {
+        if (tag == null || tag.isEmpty()) {
+            return null;
+        }
+        String baseLang = baseLanguageCode(tag);
+        if (baseLang.isEmpty()) {
+            return null;
+        }
+        String desc = outputLanguageDescription(baseLang);
+        if (desc == null) {
+            return null;
+        }
+        String display = new Locale(baseLang).getDisplayLanguage(Locale.ENGLISH);
+        return "Dictation output language: always output the final text in " + desc
+                + ". First detect the spoken language automatically. If the spoken language is already "
+                + display + ", transcribe it directly. If the speaker uses any other language, "
+                + "translate the full meaning into " + desc + " — do not output the other language.";
+    }
+
+    private static String outputLanguageDescription(String baseLang) {
+        String desc = INDIC_SCRIPT_DESCRIPTIONS.get(baseLang);
+        if (desc != null) {
+            return desc;
+        }
+        String display = new Locale(baseLang).getDisplayLanguage(Locale.ENGLISH);
+        if (display == null || display.isEmpty()) {
+            return null;
+        }
+        return display;
     }
 
     private static String buildIndicScriptInstructionForTag(String tag) {
@@ -255,11 +401,12 @@ public final class GboardRamblerVoiceScriptRuntime {
         if (desc == null) {
             return null;
         }
-        String example = "mr".equals(baseLang) ? " Example: आता मी मराठीत बोलतोय."
-                : "hi".equals(baseLang) ? " Example: आप कैसे हैं?" : "";
+        String example = INDIC_SCRIPT_EXAMPLES.get(baseLang);
+        if (example == null) {
+            example = "";
+        }
         return "Dictation spelling preference: transcribe speech as " + desc
-                + ", even when the keyboard uses a Latin transliteration layout. "
-                + "Keep words from other spoken languages in their own script." + example;
+                + ", even when the keyboard uses a Latin transliteration layout." + example;
     }
 
     static String mapIndicTransliterationTag(String tag) {
